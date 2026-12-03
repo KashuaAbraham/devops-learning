@@ -1,0 +1,75 @@
+#! /bin/bash 
+set -euo pipefail
+#layer 1- input validation
+if [ $# -ne 2 ]; then 
+	echo "USAGE: $0 <Web name> <Root name>"
+	exit 1
+fi 
+WEB_NAME="$1"
+ROOT_NAME="$2"
+if [ -z "$WEB_NAME" ]; then 
+	echo "Web name cannot be empty"
+	exit 1 
+fi
+if [ -z "$ROOT_NAME" ]; then 
+	echo "Root name cannot be empty"
+	exit 1
+fi 
+if [[ ! "$WEB_NAME" =~ ^[a-z0-9._-]+$ ]]; then 
+	echo "Invalid web name"
+	exit 1
+fi 
+if [[ ! "$ROOT_NAME" = /* ]]; then 
+	echo "Root name must be an absolute path"
+	exit 1
+fi 
+if [ "$ROOT_NAME" = "/" ]; then 
+	echo "Root name cannot be /" 
+	exit 1
+fi 
+#layer 2- check environmental variables 
+if [ "$EUID" != 0 ]; then 
+	echo "Run this script as sudo"
+	exit 1
+fi 
+if ! command -v nginx &> /dev/null; then 
+	echo " Nginx not found. Install Nginx: sudo apt install nginx"
+	exit 1
+fi 
+if [ ! -d "$ROOT_NAME" ]; then 
+	mkdir -p "$ROOT_NAME"
+else 
+	echo "$ROOT_NAME already exist" 
+	exit 0 
+fi 
+if [ ! -f "$ROOT_NAME/index.html" ]; then
+	cat > "$ROOT_NAME/index.html"<<EOF 
+<!DOCTYPE html>
+<html>
+	<title>""$WEB_NAME""</title>
+<body>
+<h1>WELCOME TO ""$WEB_NAME""<h1>
+</body
+</html>
+EOF
+else 
+	echo"$ROOT_NAME/index.html already exist"
+fi 
+#layer 3- configure nginx
+cat > /etc/nginx/sites-available/"$WEB_NAME" <<EOF
+server {
+	listen 80;
+	server_name "$WEB_NAME"
+	root "$ROOT_NAME"
+	index.html
+	location / {
+		try_files \$uri \$uri/ =404;
+		}
+}
+EOF
+ln /etc/nginx/sites-available/"$WEB_NAME" /etc/nginx/sites-enabled/"$WEB_NAME"
+echo "testing configuration"
+nginx -t 
+systemctl reload nginx
+#layer 4- confirmation message
+echo """$WEB_NAME"" is now live at http://$WEB_NAME"

@@ -1,0 +1,81 @@
+#! /bin/bash 
+set -euo pipefail
+#layer 1- Ensure the inputs are correct
+if [ $# -ne 2 ]; then 
+	echo "Two inputs needed USAGE: $0 <Web name> <root name>"
+	exit 1
+fi 
+WEB_NAME="$1"
+ROOT_NAME="$2"
+if [ -z "$WEB_NAME" ]; then 
+	echo "Web name cannot be empty"
+	exit 1
+fi
+if [ -z "$ROOT_NAME" ]; then 
+	echo "Root name cannot be empty"
+	exit 1
+fi 
+if [[ ! "$WEB_NAME" =~ ^[a-z0-9.-]+$ ]]; then 
+	echo "Invalid web name"
+	exit 1
+fi 
+if [[ ! "$ROOT_NAME" = /* ]]; then 
+	echo " Root name must be an absolute path"
+	exit 1 
+fi 
+if [ "$ROOT_NAME" = "/" ];then 
+	echo "Root name cannot be /"
+	exit 1
+fi 
+# layer 2- Ensure user is running as root and environmental variables are installed
+if [ "$EUID" -ne 0 ]; then 
+	echo "Please run the script as a root user"
+	exit 1 
+fi 
+if  command -v nginx &> /dev/null; then 
+	echo "Nginx already exist"
+else 
+	echo "Install Nginx: sudo apt install nginx"
+	exit 1
+fi 
+#layer 3- do the work, input all logic
+if [ ! -d "$ROOT_NAME" ]; then 
+	echo "Creating $ROOT_NAME directory" 
+	mkdir -p "$ROOT_NAME"
+else 
+	echo """$ROOT_NAME"" already exist" 
+fi
+if [ ! -f "$ROOT_NAME/index.html" ]; then 
+	echo"Creating ""$ROOT_NAME""/index.html"
+cat > "$ROOT_NAME"/index.html <<EOF 
+<!DOCTYPE html>
+<html>
+<title>$WEB_NAME Home page</title>
+<body>
+<h1>WELCOME TO $WEB_NAME</h1>
+</body>
+<html>
+EOF
+else 
+	echo """$ROOT_NAME""/index.html already exist"
+	exit 0
+fi	
+cat > /etc/nginx/sites-available/"$WEB_NAME" <<EOF
+server {
+	listen 80;
+	server_name $WEB_NAME;
+	root $ROOT_NAME
+	index index.html;
+
+	location / { 
+		try_files \$uri \$uri/ =404;
+	}
+}
+EOF
+ln -sf /etc/nginx/sites-available/"$WEB_NAME" /etc/nginx/sites-enabled/"$WEB_NAME"
+echo "Testing nginx configuration"
+nginx -t 
+echo "Reloading nginx"
+systemctl reload nginx
+#layer 4 
+echo "Site ""$WEB_NAME"" is live at http://$WEB_NAME"
